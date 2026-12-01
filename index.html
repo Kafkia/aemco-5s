@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
 
-<meta name="app-rev" content="Rev. 28">
+<meta name="app-rev" content="Rev. 29">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" media="print" onload="this.media=&#39;all&#39;">
 <style>
@@ -676,7 +676,7 @@ window.addEventListener('load',function(){setTimeout(function(){if(!window.__5sO
     <div class="card pad" style="display:flex;flex-direction:column;gap:12px">
       <h3>2. Ciclo de cada Senso (quinzenal)</h3>
       <div class="cyc"><span>Auditoria Inicial</span><i>→</i><span>Plano de Ação</span><i>→</i><span>Ações em até 15 dias</span><i>→</i><span>Nova auditoria</span><i>→</i><span>≥ 80% em todos os Sensos: avança</span></div>
-      <p class="sub"><b>A auditoria é acumulativa:</b> a área no 2S responde 1S + 2S; no 3S, 1S + 2S + 3S; e assim até o 5S. Para avançar, <b>todos</b> os Sensos auditados precisam de 80% ou mais na mesma auditoria. Exemplo: área no 3S com 2S e 3S na meta, mas 1S com 60% → <b>não avança</b> para o 4S. A área que bate a meta já passa para o próximo Senso na auditoria seguinte. Senso validado não é retirado.</p>
+      <p class="sub"><b>A auditoria é acumulativa:</b> a área no 2S responde 1S + 2S; no 3S, 1S + 2S + 3S; e assim até o 5S. Para avançar, <b>todos</b> os Sensos auditados precisam de 80% ou mais na mesma auditoria. Exemplo: área no 3S com 2S e 3S na meta, mas 1S com 60% → <b>não avança</b> para o 4S. A área que bate a meta já passa para o próximo Senso na auditoria seguinte. <b>Vale sempre a nota mais recente:</b> se um Senso já validado cair abaixo de 80%, a área volta a ser auditada a partir dele (ex.: validou o 1S, mas na auditoria seguinte o 1S ficou com 60% → volta para o 1S).</p>
     </div>
 
     <div class="card pad" style="display:flex;flex-direction:column;gap:12px">
@@ -742,7 +742,7 @@ window.addEventListener('load',function(){setTimeout(function(){if(!window.__5sO
         <tr><td>Resposta</td><td>Sim = OK (adequado) · Não = Não OK (a corrigir). Observação obrigatória em Não OK.</td></tr>
         <tr><td>Nota</td><td>% de OK das perguntas respondidas em cada Senso.</td></tr>
         <tr><td>Auditoria acumulativa</td><td>A auditoria sempre inclui todos os Sensos, do 1S até o Senso atual da área (5 perguntas por Senso).</td></tr>
-        <tr><td>Avanço</td><td>≥ 80% de OK em <b>todos</b> os Sensos auditados, na mesma auditoria. Um Senso abaixo de 80% impede o avanço, mesmo com os demais na meta. Quem bate a meta avança já na auditoria seguinte.</td></tr>
+        <tr><td>Avanço</td><td>≥ 80% de OK em <b>todos</b> os Sensos auditados, na mesma auditoria. Um Senso abaixo de 80% impede o avanço, mesmo com os demais na meta. Quem bate a meta avança já na auditoria seguinte. Vale a nota mais recente de cada Senso: se um Senso anterior cair abaixo de 80%, a área volta para ele.</td></tr>
         <tr><td>Frequência</td><td>Quinzenal, conforme o calendário (até jun/27); mesma área a cada 14 dias. De mar a jun/27: sustentação, com auditoria dos 5 Sensos.</td></tr>
         <tr><td>Auditoria cruzada</td><td>O auditor não audita a área onde atua.</td></tr>
         <tr><td>Foto × ação</td><td>Cada foto de um Não OK gera 1 ação, com ação, responsável e prazo obrigatórios antes de salvar a auditoria. Fotos em perguntas OK são evidência (sem ação).</td></tr>
@@ -1122,8 +1122,9 @@ function scope(areaSel, si, round) {
   const vals = per.map((p) => p.pct).filter((x) => x != null);
   return { qs, pct: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, areas: per.length };
 }
-/* Rev. 28 · Avanço acumulativo: a área só valida o Senso N quando, na MESMA auditoria,
-   todos os Sensos de 1S até N ficam com 80% ou mais. Senso validado não regride. */
+/* Rev. 29 · Senso atual = primeiro Senso cuja nota MAIS RECENTE está abaixo de 80%.
+   A área avança quando todos os Sensos de 1S até o atual ficam com 80% ou mais.
+   Se um Senso anterior cai abaixo de 80%, a área volta a ser auditada a partir dele. */
 function audSensoPct(list, si) {
   let ok = 0, t = 0;
   for (let k = 1; k <= 5; k++) list.forEach((a) => {
@@ -1138,21 +1139,15 @@ function areaStage(areaId, upto) {
     if (a.area !== areaId || upto && a.date > upto) return;
     (byDate[a.date] || (byDate[a.date] = [])).push(a);
   });
-  let st = 0;
+  const last = [null, null, null, null, null];
   Object.keys(byDate).sort().forEach((d) => {
-    if (st >= 5) return;
-    const list = byDate[d];
-    for (let si = 0; si <= st; si++) {
-      const p = audSensoPct(list, si);
-      if (p == null || p < 0.8) return;
-    }
-    st++;
-    while (st < 5) {
-      const p = audSensoPct(list, st);
-      if (p != null && p >= 0.8) st++;
-      else break;
+    for (let si = 0; si < 5; si++) {
+      const p = audSensoPct(byDate[d], si);
+      if (p != null) last[si] = p;
     }
   });
+  let st = 0;
+  while (st < 5 && last[st] != null && last[st] >= 0.8) st++;
   return st;
 }
 function currentSenso(areaId) {
